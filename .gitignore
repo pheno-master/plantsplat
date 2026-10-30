@@ -1,12 +1,13 @@
 **.venv**
-**.env**
 **.DS_Store**
 **pycache**
 **.pyc**
 **.pdf**
 **.pptx**
+
 docs
 data
 outputs
-
+.env
 INTERNAL.md
+.cache

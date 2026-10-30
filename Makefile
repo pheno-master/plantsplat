@@ -1,21 +1,56 @@
-.venv:
-	@python3 -m venv .venv
+# =============================================================================
+# Makefile - Docker Compose targets.
+#
+# Typical use:
+#     make docker-build                       # once, and after code changes
+#     make gpu-check                          # once per machine
+#     make colmap SCENE=plant01               # frames in data/plant01/raw -> COLMAP model
+#     make train  SCENE=plant01               # -> outputs/plant01/
+#     make train  SCENE=plant01 ARGS="--downscale 2 --max_steps 7000"
+#     make pipeline SCENE=plant01             # colmap + train in one go
+# =============================================================================
 
-.venv/installed: requirements.txt | .venv
-	@.venv/bin/python -m pip install --upgrade pip
-	@.venv/bin/python -m pip install -r requirements.txt
-	@touch .venv/installed
+# Settings from .env (if present), e.g. DATA_DIR=/mnt/storage/plant_data
+-include .env
+DATA_DIR   ?= ./data
+OUTPUT_DIR ?= ./outputs
+SCENE      ?= test_plant_30_09_2026
+ARGS       ?=
 
-test: .venv/installed
-	@.venv/bin/python -m pytest -v
+# Run containers as you, so output files belong to you on the host.
+export HOST_UID := $(shell id -u)
+export HOST_GID := $(shell id -g)
+export DATA_DIR OUTPUT_DIR
 
-smoketest: .venv/installed
-	@.venv/bin/python -m tests.smoke_test -v
+COMPOSE := docker compose
+RUN     := $(COMPOSE) run --rm plant3d
 
-runcpu: .venv/installed
-	@.venv/bin/python -m main --renderer reference --data_device cpu --data_dir data/test_plant_30_09_2026 --out_dir outputs/mac_test --downscale 8 --max_gaussians 3000 --max_steps 300 --refine_start 100 --refine_every 50 --refine_stop 250 --reset_opacity_every 200 --sh_degree 1 --sh_degree_interval 100 --log_every 25 --eval_steps 300 --save_steps 300
+.PHONY: docker-build gpu-check colmap train pipeline docker-smoketest docker-shell dirs
 
-rungpu: .venv/installed
-	@.venv/bin/python -m main --renderer gsplat --data_dir data/test_plant_30_09_2026 --out_dir outputs/gpu_test --max_steps 7000
+# Host folders must exist BEFORE Docker mounts them; otherwise Docker creates
+# them owned by root and the container (running as you) can't write into them.
+dirs:
+	@mkdir -p "$(DATA_DIR)" "$(OUTPUT_DIR)" .cache/torch_extensions
 
-.PHONY: test smoketest runcpu rungpu
+docker-build:
+	$(COMPOSE) build
+
+# Is the GPU visible inside a container? If not, the host needs the NVIDIA Container Toolkit.
+gpu-check: dirs
+	$(RUN) nvidia-smi
+	$(RUN) python -c "import torch; print('torch', torch.__version__, '| CUDA available:', torch.cuda.is_available())"
+
+colmap: dirs
+	$(RUN) scripts/colmap.sh /data/$(SCENE)
+
+train: dirs
+	$(RUN) python main.py --data_dir /data/$(SCENE) --out_dir /outputs/$(SCENE) $(ARGS)
+
+pipeline: colmap train
+
+docker-smoketest: dirs
+	$(RUN) python tests/smoke_test.py
+
+# Interactive shell inside the container (for debugging / running colmap by hand).
+docker-shell: dirs
+	$(RUN) bash

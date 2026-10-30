@@ -1,0 +1,10 @@
+# Keep data, results and local environments out of the image (they are mounted instead).
+data/
+outputs/
+.cache/
+.venv*/
+**/__pycache__/
+*.pyc
+.git/
+*.ply
+*.pt

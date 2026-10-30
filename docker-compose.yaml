@@ -1,0 +1,37 @@
+# =============================================================================
+# One service, used for everything (COLMAP, training, tests).
+#
+# Host folders (set in .env, defaults below)      inside the container
+#   ${DATA_DIR}    datasets you upload            -> /data
+#   ${OUTPUT_DIR}  training results to download   -> /outputs
+#   ./.cache/torch_extensions  compiled gsplat    -> /cache/torch_extensions
+#
+# The container runs as YOUR user id, so files it writes into the output folder
+# belong to you on the host (no sudo needed to delete or copy them).
+# Use the Makefile targets (docker.mk) rather than calling this directly; they
+# fill in your user id and create the folders first.
+# =============================================================================
+services:
+  plant3d:
+    build:
+      context: .
+      args:
+        TORCH_CUDA_ARCH_LIST: ${TORCH_CUDA_ARCH_LIST:-8.9}
+    image: plant3d:latest
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    working_dir: /workspace
+    volumes:
+      - ${DATA_DIR:-./data}:/data
+      - ${OUTPUT_DIR:-./outputs}:/outputs
+      - ./.cache/torch_extensions:/cache/torch_extensions
+    environment:
+      - TORCH_CUDA_ARCH_LIST=${TORCH_CUDA_ARCH_LIST}
+      
+    shm_size: 8gb
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
