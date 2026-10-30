@@ -1,0 +1,12 @@
+**.venv**
+**.env**
+**.DS_Store**
+**pycache**
+**.pyc**
+**.pdf**
+**.pptx**
+docs
+data
+outputs
+
+INTERNAL.md
