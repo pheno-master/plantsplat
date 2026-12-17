@@ -249,3 +249,43 @@ def read_colmap_model(sparse_dir: str):
     if len(xyz) == 0:
         raise ValueError("points3D is empty: COLMAP could not triangulate any points for this scene.")
     return cameras, images, xyz, rgb
+
+
+# ============================================================================
+# Text writer. Used for scenes whose cameras are already known (robot_scan.py):
+# no COLMAP run, so images.txt has no 2D points and points3D.txt has no tracks.
+# ============================================================================
+def rotmat_to_qvec(R: np.ndarray) -> np.ndarray:
+    """3x3 rotation matrix -> unit quaternion (w, x, y, z) with w >= 0 (inverse of qvec_to_rotmat)."""
+    w = np.sqrt(max(0.0, 1 + R[0, 0] + R[1, 1] + R[2, 2])) / 2
+    x = np.sqrt(max(0.0, 1 + R[0, 0] - R[1, 1] - R[2, 2])) / 2
+    y = np.sqrt(max(0.0, 1 - R[0, 0] + R[1, 1] - R[2, 2])) / 2
+    z = np.sqrt(max(0.0, 1 - R[0, 0] - R[1, 1] + R[2, 2])) / 2
+    x = np.copysign(x, R[2, 1] - R[1, 2])
+    y = np.copysign(y, R[0, 2] - R[2, 0])
+    z = np.copysign(z, R[1, 0] - R[0, 1])
+    q = np.array([w, x, y, z])
+    return q / np.linalg.norm(q)
+
+
+def write_colmap_text(sparse_dir: str, camera: ColmapCamera, images: list[ColmapImage],
+                      xyz: np.ndarray, rgb: np.ndarray) -> None:
+    """Write cameras.txt, images.txt and points3D.txt: one camera, known poses, initial points."""
+    os.makedirs(sparse_dir, exist_ok=True)
+    with open(os.path.join(sparse_dir, "cameras.txt"), "w") as f:
+        f.write("# CAMERA_ID MODEL WIDTH HEIGHT PARAMS[fx fy cx cy]\n")
+        params = " ".join(f"{p:.6f}" for p in camera.params)
+        f.write(f"{camera.camera_id} {camera.model} {camera.width} {camera.height} {params}\n")
+
+    with open(os.path.join(sparse_dir, "images.txt"), "w") as f:
+        f.write("# IMAGE_ID QW QX QY QZ TX TY TZ CAMERA_ID NAME (world-to-camera, OpenCV camera axes)\n")
+        f.write("# POINTS2D[] (empty: known poses, no feature tracks)\n")
+        for im in images:
+            q, t = im.qvec, im.tvec
+            f.write(f"{im.image_id} {q[0]:.9f} {q[1]:.9f} {q[2]:.9f} {q[3]:.9f} "
+                    f"{t[0]:.9f} {t[1]:.9f} {t[2]:.9f} {im.camera_id} {im.name}\n\n")
+
+    with open(os.path.join(sparse_dir, "points3D.txt"), "w") as f:
+        f.write("# POINT3D_ID X Y Z R G B ERROR TRACK[] (empty tracks)\n")
+        for i, (p, c) in enumerate(zip(xyz, rgb), start=1):
+            f.write(f"{i} {p[0]:.6f} {p[1]:.6f} {p[2]:.6f} {c[0]} {c[1]} {c[2]} 0\n")

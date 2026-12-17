@@ -19,31 +19,16 @@ The last step of training, and the hand-over to the rest of your thesis pipeline
   save_checkpoint / load_checkpoint -> ckpt.pt
       Everything needed to continue training or render later.
 
-Both .ply files are written with numpy only (binary little-endian), so no extra
-dependency is needed.
+Both .ply files are written with numpy only (binary little-endian, see ply.py),
+so no extra dependency is needed.
 """
 
 from __future__ import annotations
 
-import numpy as np
 import torch
 
 from src.gaussians import GaussianModel, sh_to_rgb
-
-
-def _write_ply(path: str, fields: list[str], data: np.ndarray, dtypes=None) -> None:
-    """Write an (N, F) array as a binary PLY with one vertex property per column."""
-    dtypes = dtypes or ["f4"] * len(fields)
-    structured = np.empty(data.shape[0], dtype=[(f, d) for f, d in zip(fields, dtypes)])
-    for i, f in enumerate(fields):
-        structured[f] = data[:, i]
-    type_names = {"f4": "float", "u1": "uchar"}
-    header = ["ply", "format binary_little_endian 1.0", f"element vertex {data.shape[0]}"]
-    header += [f"property {type_names[d]} {f}" for f, d in zip(fields, dtypes)]
-    header += ["end_header"]
-    with open(path, "wb") as fh:
-        fh.write(("\n".join(header) + "\n").encode("ascii"))
-        fh.write(structured.tobytes())
+from src.ply import write_ply, write_points
 
 
 @torch.no_grad()
@@ -63,7 +48,7 @@ def save_splat_ply(model: GaussianModel, path: str) -> None:
     fields = (["x", "y", "z", "nx", "ny", "nz", "f_dc_0", "f_dc_1", "f_dc_2"]
               + [f"f_rest_{i}" for i in range(f_rest.shape[1])]
               + ["opacity", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"])
-    _write_ply(path, fields, data)
+    write_ply(path, fields, data)
     print(f"[export] wrote {N} Gaussians to {path}")
 
 
@@ -79,8 +64,7 @@ def save_point_cloud_ply(model: GaussianModel, path: str, min_opacity: float = 0
     keep = model.opacities >= min_opacity
     xyz = model.means[keep].cpu().numpy()
     rgb = (sh_to_rgb(model.params["sh0"][keep, 0]).clamp(0, 1) * 255).round().byte().cpu().numpy()
-    data = np.concatenate([xyz, rgb.astype(np.float32)], axis=1)
-    _write_ply(path, ["x", "y", "z", "red", "green", "blue"], data, ["f4"] * 3 + ["u1"] * 3)
+    write_points(path, xyz, rgb)
     print(f"[export] wrote {len(xyz)} points (opacity >= {min_opacity}) to {path}")
 
 

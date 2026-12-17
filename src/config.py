@@ -3,13 +3,13 @@ config.py - Every tunable setting of the pipeline, in one place.
 
 PIPELINE ROLE
 -------------
-This is the first thing train.py reads. Every other module receives a `Config`
+This is the first thing main.py reads. Every other module receives a `Config`
 object instead of hard-coded numbers, so you can change an experiment from the
 command line without touching code, and so the exact settings of each run are
-saved next to its results (train.py writes config.json into the output folder).
+saved next to its results (main.py writes config.json into the output folder).
 
 Any field below automatically becomes a command-line flag, e.g.
-    python train.py --data_dir data/plant01 --max_steps 7000 --downscale 2
+    python main.py --data_dir data/plant01 --max_steps 7000 --downscale 2
 """
 
 from __future__ import annotations

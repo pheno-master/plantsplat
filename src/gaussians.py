@@ -33,10 +33,11 @@ import torch
 import torch.nn as nn
 from scipy.spatial import cKDTree
 
-# Constant of the degree-0 spherical harmonic basis function: Y_0^0 = 1 / (2*sqrt(pi)).
+from src.ply import SH_C0
+
 # The renderer computes color = SH_C0 * sh0 + 0.5 (+ higher-order terms), so to make a
-# Gaussian start with a given RGB color we invert that formula.
-SH_C0 = 0.28209479177387814
+# Gaussian start with a given RGB color we invert that formula. SH_C0 (the constant of the
+# degree-0 SH basis function) lives in ply.py, which reads splat files without PyTorch.
 
 
 def rgb_to_sh(rgb: torch.Tensor) -> torch.Tensor:

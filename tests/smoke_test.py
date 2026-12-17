@@ -14,6 +14,7 @@ Tests, in pipeline order:
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -124,7 +125,7 @@ def test_training_and_export(tmp):
     result = train(small_cfg(data_dir, out_dir))
     losses = result["history"]["loss"]
     first, last = np.mean(losses[:20]), np.mean(losses[-50:])
-    p = result["history"]["psnr"][600]
+    p = result["history"]["eval"][600]["psnr"]
     print(f"        loss {first:.4f} -> {last:.4f}, held-out PSNR {p:.2f} dB")
     assert last < 0.5 * first, "loss did not drop enough"
     assert p > 18.0, "held-out PSNR unexpectedly low"
@@ -138,6 +139,9 @@ def test_training_and_export(tmp):
     assert n == result["model"].num_gaussians
     assert "f_rest_8" in header and "f_rest_9" not in header   # degree 1 -> 3 rest coeffs x 3 channels
     assert os.path.exists(os.path.join(out_dir, "renders", "step_000600"))
+    with open(os.path.join(out_dir, "metrics.json")) as fh:
+        metrics = json.load(fh)
+    assert 0 < metrics["eval"]["600"]["ssim"] <= 1 and len(metrics["eval"]["600"]["views"]) == len(metrics["test_views"])
     print("PASS 4  training lowers the loss and generalises to held-out views")
     print("PASS 5  splat.ply / points.ply / ckpt.pt exported")
 

@@ -1,7 +1,7 @@
-# Setting up a GPU machine for plant3d
+# Setting up a GPU machine for plantsplat
 
 This guide takes a fresh Ubuntu machine with an NVIDIA GPU to the point where
-`make pipeline SCENE=<name>` runs the whole plant3d pipeline (COLMAP → 3D Gaussian
+`make pipeline SCENE=<name>` runs the whole plantsplat pipeline (COLMAP → 3D Gaussian
 Splatting) inside Docker.
 
 The host machine only needs four things. Everything else (CUDA toolkit, Python,
@@ -158,8 +158,8 @@ You should see the same GPU table as on the host. If you do, the host is ready.
 ## 4. Project setup
 
 ```bash
-git clone <your-repo-url> plant3d
-cd plant3d
+git clone <your-repo-url> plantsplat
+cd plantsplat
 cp .env.example .env
 ```
 
@@ -222,8 +222,8 @@ make train  SCENE=plant01 ARGS="--downscale 2 --max_steps 7000"
 Copying data in and results out from your own computer:
 
 ```bash
-rsync -avP ./my_frames/ user@gpu-machine:~/plant3d/data/plant01/raw/
-rsync -avP user@gpu-machine:~/plant3d/outputs/plant01/ ./results/plant01/
+rsync -avP ./my_frames/ user@gpu-machine:~/plantsplat/data/plant01/raw/
+rsync -avP user@gpu-machine:~/plantsplat/outputs/plant01/ ./results/plant01/
 ```
 
 For long runs over SSH, start them inside `tmux` so they survive a disconnect:
@@ -240,7 +240,7 @@ Docker fixes the software, but a few things still need to be pinned or recorded.
 the frozen file in the Dockerfile instead of `requirements.txt`:
 
 ```bash
-docker compose run --rm plant3d pip freeze > requirements.lock.txt
+docker compose run --rm plantsplat pip freeze > requirements.lock.txt
 # Dockerfile:  COPY requirements.lock.txt /tmp/requirements.txt
 git add requirements.lock.txt
 ```
@@ -257,11 +257,11 @@ each experiment you report:
 {
   echo "date: $(date -Iseconds)"
   echo "git commit: $(git rev-parse HEAD) $(git diff --quiet || echo '(uncommitted changes!)')"
-  echo "image: $(docker image inspect plant3d:latest --format '{{.Id}}')"
+  echo "image: $(docker image inspect plantsplat:latest --format '{{.Id}}')"
   nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv,noheader
-  docker compose run --rm plant3d python -c \
+  docker compose run --rm plantsplat python -c \
     "import torch, gsplat; print('torch', torch.__version__, 'cuda', torch.version.cuda, '| gsplat', gsplat.__version__)"
-  docker compose run --rm plant3d colmap help 2>&1 | head -1
+  docker compose run --rm plantsplat colmap help 2>&1 | head -1
 } > outputs/plant01/environment.txt
 ```
 
@@ -269,8 +269,8 @@ each experiment you report:
 because rebuilding later may pull newer packages):
 
 ```bash
-docker save plant3d:latest | gzip > plant3d_image_$(date +%Y%m%d).tar.gz   # ~6 GB
-docker load < plant3d_image_YYYYMMDD.tar.gz                                # on another machine
+docker save plantsplat:latest | gzip > plantsplat_image_$(date +%Y%m%d).tar.gz   # ~6 GB
+docker load < plantsplat_image_YYYYMMDD.tar.gz                                # on another machine
 ```
 
 **Expect small run-to-run differences.** The seed (`--seed`, default 42) fixes the
@@ -284,6 +284,11 @@ the numbers come from.
 
 ---
 
+## 7. APW comparison
+
+The comparison of COLMAP + 3DGS with robot poses + 3DGS (`make apw SCAN=<scan>`) is described in
+[README.md](README.md#apw-comparison).
+
 ## No sudo / HPC clusters
 
 Clusters such as NTNU's IDUN usually do not allow Docker (it needs root), but
@@ -291,12 +296,12 @@ offer **Apptainer** (formerly Singularity), which can run the same image:
 
 ```bash
 # On a machine with Docker: export the image
-docker save plant3d:latest -o plant3d.tar
+docker save plantsplat:latest -o plantsplat.tar
 # On the cluster: convert and run (--nv gives GPU access)
-apptainer build plant3d.sif docker-archive://plant3d.tar
+apptainer build plantsplat.sif docker-archive://plantsplat.tar
 apptainer exec --nv \
   -B $PWD/data:/data -B $PWD/outputs:/outputs -B $PWD/.cache/torch_extensions:/cache/torch_extensions \
-  plant3d.sif python /workspace/main.py --data_dir /data/plant01 --out_dir /outputs/plant01
+  plantsplat.sif python /workspace/main.py --data_dir /data/plant01 --out_dir /outputs/plant01
 ```
 
 Jobs are submitted through the cluster's scheduler (Slurm) rather than run

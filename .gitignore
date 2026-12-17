@@ -9,5 +9,4 @@ docs
 data
 outputs
 .env
-INTERNAL.md
 .cache

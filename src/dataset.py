@@ -11,7 +11,7 @@ with". This module prepares exactly that: a list of `View` objects, each holding
     K        : 3x3 intrinsics matrix (focal lengths, principal point) -> HOW the lens projects
 
 It also computes the "scene extent" (roughly, the radius of the camera rig),
-which train.py and densify.py use to make thresholds independent of COLMAP's
+which main.py and densify.py use to make thresholds independent of COLMAP's
 arbitrary units.
 
 NOTE ON UNITS
@@ -32,6 +32,7 @@ import torch
 from PIL import Image
 
 from src.colmap_io import read_colmap_model
+from src.split import split_test_names
 
 
 @dataclass
@@ -110,12 +111,10 @@ class ColmapDataset:
             views.append(View(im.name, image.to(cfg.data_device), viewmat.to(cfg.data_device),
                               K.to(cfg.data_device), W, H))
 
-        # ---- train / test split ------------------------------------------------
-        if cfg.test_every > 0 and len(views) > cfg.test_every:
-            self.test_views = [v for i, v in enumerate(views) if i % cfg.test_every == 0]
-            self.train_views = [v for i, v in enumerate(views) if i % cfg.test_every != 0]
-        else:
-            self.test_views, self.train_views = [], views
+        # ---- train / test split (by frame number, see split.py) ------------------
+        test_names = split_test_names([v.name for v in views], cfg.test_every)
+        self.test_views = [v for v in views if v.name in test_names]
+        self.train_views = [v for v in views if v.name not in test_names]
 
         # ---- sparse points for initialisation ---------------------------------
         self.points_xyz = torch.from_numpy(xyz).float()
@@ -129,6 +128,7 @@ class ColmapDataset:
         radius = np.linalg.norm(centers - centers.mean(0), axis=1).max()
         self.scene_extent = float(radius * 1.1) if radius > 0 else 1.0
 
+        print(f"[dataset] test views: {', '.join(v.name for v in self.test_views) or 'none'}")
         print(f"[dataset] {len(self.train_views)} train / {len(self.test_views)} test views, "
               f"{len(self.points_xyz)} sparse points, image size {views[0].width}x{views[0].height}, "
               f"scene extent {self.scene_extent:.3f}")

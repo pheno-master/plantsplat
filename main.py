@@ -16,7 +16,7 @@ WHAT HAPPENS, IN ORDER
         backward()    gradients for every Gaussian parameter
         optim         nudge the parameters
         densify.py    every N steps: clone / split / prune Gaussians
-  6. evaluate on held-out photos (PSNR), save side-by-side images
+  6. evaluate on held-out photos (PSNR, SSIM), save side-by-side images and metrics.json
   7. export.py      splat.ply (viewer), points.ply (phenotyping), ckpt.pt
 """
 
@@ -36,7 +36,7 @@ from src.dataset import ColmapDataset
 from src.densify import DensifyStrategy
 from src.export import save_checkpoint, save_point_cloud_ply, save_splat_ply
 from src.gaussians import GaussianModel
-from src.losses import photometric_loss, psnr
+from src.losses import photometric_loss, psnr, ssim
 from src.optim import create_optimizers, update_learning_rates
 from src.renderer import render
 
@@ -61,27 +61,41 @@ def pick_device(cfg: Config) -> torch.device:
 
 
 @torch.no_grad()
-def evaluate(model, views, cfg, step, device, max_saved=5) -> float:
+def evaluate(model, views, cfg, step, device, max_saved=5) -> dict:
     """
-    Render every held-out view, report the average PSNR, and save a few
+    Render every held-out view, report the average PSNR and SSIM, and save a few
     'render | real photo' side-by-side images so you can SEE the quality.
+    Returns the mean and per-view scores (written to metrics.json by main).
     """
     if not views:
-        return float("nan")
+        return {}
     out_dir = os.path.join(cfg.out_dir, "renders", f"step_{step:06d}")
     os.makedirs(out_dir, exist_ok=True)
-    scores = []
+    per_view = {}
     for i, view in enumerate(views):
         view = view.to(device)
         img = render(model, view, cfg.sh_degree, cfg)["image"].clamp(0, 1)
-        scores.append(psnr(img, view.image))
+        per_view[view.name] = {"psnr": psnr(img, view.image), "ssim": float(ssim(img, view.image))}
         if i < max_saved:
             pair = torch.cat([img, view.image], dim=1)                     # side by side
             arr = (pair.cpu().numpy() * 255).round().astype(np.uint8)
             Image.fromarray(arr).save(os.path.join(out_dir, os.path.splitext(view.name)[0] + ".png"))
-    mean_psnr = float(np.mean(scores))
-    print(f"[eval] step {step}: PSNR {mean_psnr:.2f} dB on {len(views)} held-out views -> {out_dir}")
-    return mean_psnr
+    mean_psnr = float(np.mean([v["psnr"] for v in per_view.values()]))
+    mean_ssim = float(np.mean([v["ssim"] for v in per_view.values()]))
+    print(f"[eval] step {step}: PSNR {mean_psnr:.2f} dB, SSIM {mean_ssim:.3f} on {len(views)} held-out views -> {out_dir}")
+    return {"psnr": mean_psnr, "ssim": mean_ssim, "num_gaussians": model.num_gaussians, "views": per_view}
+
+
+def save_metrics(history, cfg, train_views, test_views, seconds) -> None:
+    """metrics.json: what the report needs from a run, without reading the log."""
+    metrics = {
+        "train_views": len(train_views),
+        "test_views": [v.name for v in test_views],
+        "train_seconds": round(seconds, 1),
+        "eval": {str(step): scores for step, scores in history["eval"].items()},
+    }
+    with open(os.path.join(cfg.out_dir, "metrics.json"), "w") as f:
+        json.dump(metrics, f, indent=2)
 
 
 def save_outputs(model, step, cfg) -> None:
@@ -112,7 +126,7 @@ def main(cfg: Config) -> dict:
     strategy = DensifyStrategy(cfg, data.scene_extent, device)
 
     # ---- 5) the training loop ---------------------------------------------------
-    history = {"loss": [], "psnr": {}}
+    history = {"loss": [], "eval": {}}
     t0 = time.time()
     for step in range(1, cfg.max_steps + 1):
         update_learning_rates(optimizers, step, cfg, data.scene_extent)
@@ -140,17 +154,18 @@ def main(cfg: Config) -> dict:
         # interfere with this step's update.
         strategy.after_backward(model, optimizers, out, step, view)
 
-        loss_val = loss.item() 
-        history["loss"].append(float(loss))
+        loss_value = loss.item()
+        history["loss"].append(loss_value)
         if step % cfg.log_every == 0 or step == 1:
-            print(f"[train] step {step:6d}/{cfg.max_steps}  loss {float(loss):.4f}  "
+            print(f"[train] step {step:6d}/{cfg.max_steps}  loss {loss_value:.4f}  "
                   f"L1 {float(l1):.4f}  SSIM {float(ssim_val):.3f}  "
                   f"Gaussians {model.num_gaussians}  SH deg {sh_degree}  "
                   f"{time.time() - t0:.0f}s")
 
         # ---- 6) and 7) evaluation and export at chosen steps ----------------------
         if step in cfg.eval_steps or step == cfg.max_steps:
-            history["psnr"][step] = evaluate(model, eval_views, cfg, step, device)
+            history["eval"][step] = evaluate(model, eval_views, cfg, step, device)
+            save_metrics(history, cfg, data.train_views, eval_views, time.time() - t0)
         if step in cfg.save_steps or step == cfg.max_steps:
             save_outputs(model, step, cfg)
 

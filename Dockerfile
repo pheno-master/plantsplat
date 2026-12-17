@@ -1,5 +1,5 @@
 # =============================================================================
-# plant3d - one image with everything the pipeline needs:
+# plantsplat - one image with everything the pipeline needs:
 #   COLMAP (camera poses) + Python + PyTorch + gsplat (training).
 #
 # Code is baked into the image. Data and outputs are NOT: docker-compose.yml
